@@ -55,7 +55,7 @@ a Supabase analytics schema.
 - `AuthContext` (src/contexts/AuthContext.tsx): Supabase auth; on login/session-restore it checks `profiles.is_admin` and force-signs-out non-admins.
 - `src/lib/siteAdmin.ts`: all Supabase reads/writes for CMS concerns — `site_flags` (feature toggles: `show_deployments`, `show_validation`, `show_image_carousel`), `app_pages` (per-page enable/disable + nav ordering), `media_assets` + Storage buckets (`site-media`, `deployments-media`, `partners-media`), `site_content` (JSON blob per page key, e.g. `home`), `deployments` (slug/title/JSON data), and `device_master_data` (per-device well depth/diameter/pump-intake/pump-diameter/`is_pump_connected`/notes — the authoritative override for values Firebase's `meta` may also send).
 - `src/lib/contentDefaults.ts`: fallback copy/placeholders merged with whatever `site_content` has, so pages render sensibly even with an empty CMS.
-- Home page data-flow specifics are documented separately in `docs/home-deployments-section.md` (written by a previous contributor — note it references an old local path `/Users/shivamchaturvedi/...`, safe to ignore, the described data flow is still accurate).
+- Home page data-flow specifics are documented separately in `docs/home-deployments-section.md`.
 
 ### Analytics schema (tables A–J) — Supabase, fed two ways
 
@@ -94,7 +94,7 @@ When working on analytics/sync logic, **the client-side `MasterTablesSection` in
 | `src/contexts/AuthContext.tsx` | Supabase auth + admin-gate |
 | `supabase/migrations/` | SQL migration history (mix of dated `202607...` files and older undated numbered files — see below) |
 | `src/migrations/` | An **older/parallel** set of numbered SQL migrations (001–012), predates `supabase/migrations/`. Both exist in the repo; check which one matches the live Supabase project before writing new migrations. |
-| `docs/home-deployments-section.md` | Deep-dive note on Home page's deployments teaser section, written by a prior contributor |
+| `docs/home-deployments-section.md` | Deep-dive note on Home page's deployments teaser section |
 
 ## 6. Environment variables (see `.env`, values not reproduced here)
 

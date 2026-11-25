@@ -259,7 +259,7 @@ Aug 5, 2026	Future JalYantra version may use battery-powered mobile survey devic
 Aug 8, 2026	Critical admin issue: editing master data was undone whenever Firebase data was fetched. Location/device/master tables were resetting.	Root cause identified as hard-coded values and redundant logic in Supabase Edge Functions/admin code. Decision: only raw sensor data should refresh from Firebase; master tables must remain untouched and be manually maintained.
 Aug 8, 2026	Dashboard was still relying too heavily on Firebase even though calculated data was being built in Supabase.	Started transition toward using Supabase as the source for calculated dashboard values. First pilot was to switch one UI table to Supabase for values such as 30-day water drawn, health and trend.
 Aug 8, 2026	Needed meaningful groundwater alerts and more useful location information.	Alert system to use daily_median_water_depth_meters from Supabase for low-water conditions. Well popup would display village and taluka from location master instead of latitude/longitude, and include the alert message directly.
-Aug 8, 2026	Architecture and calculation logic needed formal documentation for competition submission and handover.	Shivam was tasked with documenting backend logic, architecture, data normalization, pump-run identification, recovery calculations and issue-resolution process.
+Aug 8, 2026	Architecture and calculation logic needed formal documentation for competition submission and handover.	The team documented the backend logic, architecture, data normalization, pump-run identification, recovery calculations and issue-resolution process.
 JalYantra's Technical Evolution
 
 The project essentially progressed through these stages:

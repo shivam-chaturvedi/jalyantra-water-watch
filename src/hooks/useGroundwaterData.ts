@@ -189,19 +189,22 @@ async function fetchSupabaseDashboardSensors(): Promise<SensorReading[]> {
     .sort((a, b) => a.deviceId.localeCompare(b.deviceId, undefined, { numeric: true }));
 }
 
-async function fetchVillageMapping(): Promise<Map<string, string>> {
-  const villageByDeviceId = new Map<string, string>();
+type DeviceLocation = { village: string | null; district: string | null };
+
+/** Village and district per device from Supabase (device_master → well_master → location_master). */
+async function fetchDeviceLocations(): Promise<Map<string, DeviceLocation>> {
+  const locationByDeviceId = new Map<string, DeviceLocation>();
 
   try {
     const [deviceResult, wellResult, locationResult] = await Promise.all([
       supabase.from('device_master').select('device_id,well_id'),
       supabase.from('well_master').select('well_id,location_id'),
-      supabase.from('location_master').select('location_id,village_city'),
+      supabase.from('location_master').select('location_id,village_city,district'),
     ]);
 
     if (deviceResult.error || wellResult.error || locationResult.error) {
-      console.warn('Failed to fetch village mapping, using fallback');
-      return villageByDeviceId;
+      console.warn('Failed to fetch device locations, using fallback');
+      return locationByDeviceId;
     }
 
     const deviceById = new Map(
@@ -211,8 +214,8 @@ async function fetchVillageMapping(): Promise<Map<string, string>> {
       ((wellResult.data ?? []) as WellMasterRow[]).map((row) => [row.well_id, row]),
     );
     const locationById = new Map(
-      ((locationResult.data ?? []) as { location_id: string; village_city: string | null }[])
-        .map((row) => [row.location_id, row.village_city]),
+      ((locationResult.data ?? []) as Pick<LocationMasterRow, 'location_id' | 'village_city' | 'district'>[])
+        .map((row) => [row.location_id, row]),
     );
 
     for (const [deviceId, deviceRow] of deviceById.entries()) {
@@ -222,16 +225,19 @@ async function fetchVillageMapping(): Promise<Map<string, string>> {
       const well = wellById.get(wellId);
       if (!well?.location_id) continue;
 
-      const village = locationById.get(well.location_id);
-      if (village) {
-        villageByDeviceId.set(deviceId, village);
+      const location = locationById.get(well.location_id);
+      if (location) {
+        locationByDeviceId.set(deviceId, {
+          village: location.village_city?.trim() || null,
+          district: location.district?.trim() || null,
+        });
       }
     }
   } catch (error) {
-    console.error('Error fetching village mapping:', error);
+    console.error('Error fetching device locations:', error);
   }
 
-  return villageByDeviceId;
+  return locationByDeviceId;
 }
 
 interface UseGroundwaterDataReturn {
@@ -291,12 +297,17 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
         devices,
       );
 
-      // Fetch village data from Supabase and merge with Firebase sensors
-      const villageByDeviceId = await fetchVillageMapping();
-      const sensorsWithVillage = sensorData.map((sensor) => ({
-        ...sensor,
-        village: villageByDeviceId.get(sensor.deviceId) || sensor.village || 'Unknown',
-      }));
+      // Supabase is the source of truth for village and district; the GPS-based district guess
+      // is only a fallback for devices not yet linked to a location.
+      const locationByDeviceId = await fetchDeviceLocations();
+      const sensorsWithVillage = sensorData.map((sensor) => {
+        const location = locationByDeviceId.get(sensor.deviceId);
+        return {
+          ...sensor,
+          village: location?.village || sensor.village || 'Unknown',
+          district: location?.district || sensor.district,
+        };
+      });
 
       calculateAndPublish(
         sensorsWithVillage,

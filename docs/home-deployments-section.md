@@ -24,19 +24,19 @@ It is the marketing-style teaser for field work and collaboration:
 
 ### Home page data flow
 
-- [src/pages/Home.tsx](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/pages/Home.tsx)
+- [src/pages/Home.tsx](../src/pages/Home.tsx)
 
 This file owns the page-level data fetching and renders the deployments section.
 
 ### Default content
 
-- [src/lib/contentDefaults.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/contentDefaults.ts)
+- [src/lib/contentDefaults.ts](../src/lib/contentDefaults.ts)
 
 This file defines the default text, placeholder cards, and button label for the section.
 
 ### Supabase helpers
 
-- [src/lib/siteAdmin.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/siteAdmin.ts)
+- [src/lib/siteAdmin.ts](../src/lib/siteAdmin.ts)
 
 This file contains the helper functions that read the content and deployment preview data from Supabase.
 
@@ -146,7 +146,7 @@ The Home page does not query Supabase directly with SQL. Instead it uses helper 
 
 Location:
 
-- [src/lib/siteAdmin.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/siteAdmin.ts)
+- [src/lib/siteAdmin.ts](../src/lib/siteAdmin.ts)
 
 Purpose:
 
@@ -166,7 +166,7 @@ Used by Home page to populate:
 
 Location:
 
-- [src/lib/siteAdmin.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/siteAdmin.ts)
+- [src/lib/siteAdmin.ts](../src/lib/siteAdmin.ts)
 
 Purpose:
 
@@ -182,7 +182,7 @@ Used by Home page to populate:
 
 The defaults are defined in:
 
-- [src/lib/contentDefaults.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/contentDefaults.ts)
+- [src/lib/contentDefaults.ts](../src/lib/contentDefaults.ts)
 
 That file provides the fallback deployment section content so the Home page still works if Supabase content is empty or incomplete.
 
@@ -208,7 +208,7 @@ In plain English, the Home page deployments section works like this:
 
 ## Useful References
 
-- Home page data flow: [src/pages/Home.tsx](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/pages/Home.tsx)
-- Default deployments content: [src/lib/contentDefaults.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/contentDefaults.ts)
-- Supabase helper functions: [src/lib/siteAdmin.ts](/Users/shivamchaturvedi/work/jalyantra-water-watch/src/lib/siteAdmin.ts)
+- Home page data flow: [src/pages/Home.tsx](../src/pages/Home.tsx)
+- Default deployments content: [src/lib/contentDefaults.ts](../src/lib/contentDefaults.ts)
+- Supabase helper functions: [src/lib/siteAdmin.ts](../src/lib/siteAdmin.ts)
 
