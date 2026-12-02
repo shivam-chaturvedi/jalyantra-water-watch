@@ -44,6 +44,8 @@ type RawSensorDataRow = {
 type DeviceMasterRow = {
   device_id: string;
   well_id: string | null;
+  device_type?: 'fixed' | 'portable' | null;
+  is_test?: boolean | null;
 };
 
 type WellMasterRow = {
@@ -192,8 +194,8 @@ async function fetchSupabaseDashboardSensors(): Promise<SensorReading[]> {
 type DeviceLocation = { village: string | null; district: string | null };
 
 /**
- * Display villages for devices not linked to a location in Supabase (their GPS places them in
- * Ratnagiri). A Supabase location, once linked, takes precedence over these.
+ * Display villages for the test units (fixed sensors used for testing; their placeholder GPS places
+ * them in Ratnagiri). A Supabase location, once linked, takes precedence over these.
  */
 const VILLAGE_OVERRIDES: Record<string, string> = {
   Test: 'Ganapatipule',
@@ -201,25 +203,34 @@ const VILLAGE_OVERRIDES: Record<string, string> = {
   TestNew: 'Bhatye',
 };
 
-/** Village and district per device from Supabase (device_master → well_master → location_master). */
-async function fetchDeviceLocations(): Promise<Map<string, DeviceLocation>> {
+type DeviceRegistry = {
+  /** Village and district per device (device_master → well_master → location_master). */
+  locationByDeviceId: Map<string, DeviceLocation>;
+  /** device_master.device_type = 'portable': survey units, kept off the fixed-device dashboard. */
+  portableDeviceIds: Set<string>;
+  /** device_master.is_test: test units, never counted in the dashboard's stats. */
+  testDeviceIds: Set<string>;
+};
+
+/** Location and fixed/portable type per device from Supabase. */
+async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
   const locationByDeviceId = new Map<string, DeviceLocation>();
+  const portableDeviceIds = new Set<string>();
+  const testDeviceIds = new Set<string>();
 
   try {
     const [deviceResult, wellResult, locationResult] = await Promise.all([
-      supabase.from('device_master').select('device_id,well_id'),
+      supabase.from('device_master').select('device_id,well_id,device_type,is_test'),
       supabase.from('well_master').select('well_id,location_id'),
       supabase.from('location_master').select('location_id,village_city,district'),
     ]);
 
     if (deviceResult.error || wellResult.error || locationResult.error) {
-      console.warn('Failed to fetch device locations, using fallback');
-      return locationByDeviceId;
+      console.warn('Failed to fetch device registry, using fallback');
+      return { locationByDeviceId, portableDeviceIds, testDeviceIds };
     }
 
-    const deviceById = new Map(
-      ((deviceResult.data ?? []) as DeviceMasterRow[]).map((row) => [row.device_id, row]),
-    );
+    const deviceRows = (deviceResult.data ?? []) as DeviceMasterRow[];
     const wellById = new Map(
       ((wellResult.data ?? []) as WellMasterRow[]).map((row) => [row.well_id, row]),
     );
@@ -228,7 +239,10 @@ async function fetchDeviceLocations(): Promise<Map<string, DeviceLocation>> {
         .map((row) => [row.location_id, row]),
     );
 
-    for (const [deviceId, deviceRow] of deviceById.entries()) {
+    for (const deviceRow of deviceRows) {
+      if (deviceRow.device_type === 'portable') portableDeviceIds.add(deviceRow.device_id);
+      if (deviceRow.is_test) testDeviceIds.add(deviceRow.device_id);
+
       const wellId = deviceRow.well_id;
       if (!wellId) continue;
 
@@ -237,21 +251,23 @@ async function fetchDeviceLocations(): Promise<Map<string, DeviceLocation>> {
 
       const location = locationById.get(well.location_id);
       if (location) {
-        locationByDeviceId.set(deviceId, {
+        locationByDeviceId.set(deviceRow.device_id, {
           village: location.village_city?.trim() || null,
           district: location.district?.trim() || null,
         });
       }
     }
   } catch (error) {
-    console.error('Error fetching device locations:', error);
+    console.error('Error fetching device registry:', error);
   }
 
-  return locationByDeviceId;
+  return { locationByDeviceId, portableDeviceIds, testDeviceIds };
 }
 
 interface UseGroundwaterDataReturn {
   sensors: SensorReading[];
+  /** Test units (device_master.is_test), kept apart from `sensors` and every stat built from it. */
+  testSensors: SensorReading[];
   districts: District[];
   alerts: Alert[];
   kpiStats: KPIStats | null;
@@ -268,6 +284,7 @@ interface UseGroundwaterDataReturn {
 
 export function useGroundwaterData(): UseGroundwaterDataReturn {
   const [rawSensors, setRawSensors] = useState<SensorReading[]>([]);
+  const [testSensors, setTestSensors] = useState<SensorReading[]>([]);
   const [deviceMasterById, setDeviceMasterById] = useState<Map<string, DeviceMasterData>>(new Map());
   const [districts, setDistricts] = useState<District[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -310,8 +327,10 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
       // Supabase is the source of truth for village and district; the GPS-based district guess
       // is only a fallback for devices not yet linked to a location. For those, the site name the
       // installer typed (latest reading, then device meta) stands in for the village.
-      const locationByDeviceId = await fetchDeviceLocations();
-      const sensorsWithVillage = sensorData.map((sensor) => {
+      // Portable survey units are left out: this dashboard (table, districts, KPIs, alerts, map)
+      // covers fixed devices only.
+      const { locationByDeviceId, portableDeviceIds, testDeviceIds } = await fetchDeviceRegistry();
+      const withLocation = (sensor: SensorReading): SensorReading => {
         const location = locationByDeviceId.get(sensor.deviceId);
         const readingSiteName = sensor.latestRtdbExport?.siteName;
         const siteName =
@@ -321,14 +340,15 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
         return {
           ...sensor,
           village:
-            location?.village ||
-            VILLAGE_OVERRIDES[sensor.deviceId] ||
-            siteName ||
-            sensor.village ||
-            'Unknown',
+            location?.village || VILLAGE_OVERRIDES[sensor.deviceId] || siteName || sensor.village || 'Unknown',
           district: location?.district || sensor.district,
         };
-      });
+      };
+      const sensorsWithVillage = sensorData
+        .filter((sensor) => !portableDeviceIds.has(sensor.deviceId) && !testDeviceIds.has(sensor.deviceId))
+        .map(withLocation);
+      // Test units are kept for checking reading accuracy from the device dropdown, outside every stat.
+      setTestSensors(sensorData.filter((sensor) => testDeviceIds.has(sensor.deviceId)).map(withLocation));
 
       calculateAndPublish(
         sensorsWithVillage,
@@ -493,6 +513,7 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
 
   return {
     sensors,
+    testSensors,
     districts,
     alerts,
     kpiStats,

@@ -8,6 +8,7 @@ import { SensorDetailModal } from '@/components/SensorDetailModal';
 import { Footer } from '@/components/Footer';
 import { useGroundwaterData } from '@/hooks/useGroundwaterData';
 import { useSurveyWells } from '@/hooks/useSurveyWells';
+import { usePortableDevices } from '@/hooks/usePortableDevices';
 import {
   SensorReading,
   District,
@@ -37,9 +38,33 @@ import {
 
 const LOCATION_ALL_KEY = 'all-locations';
 const WELL_ALL_KEY = 'all-wells';
+
+/**
+ * Test units (device_master.is_test: fixed sensors used for testing) in the device dropdown's Fixed
+ * group and in Well Insights, for checking reading accuracy. They are never part of the KPIs,
+ * district stats, alerts or map. Visible to everyone for the local demo; make this admin-only
+ * (or false) before deploying.
+ */
+const SHOW_TEST_DEVICES = true;
+
+/** Heading that separates the fixed-device and portable-device parts of the dashboard. */
+function DeviceSectionHeading({ kind, title, note }: { kind: 'fixed' | 'portable'; title: string; note: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-2">
+      <span
+        className={`text-xs font-bold uppercase tracking-wider ${kind === 'fixed' ? 'text-teal-700' : 'text-violet-700'}`}
+      >
+        {kind === 'fixed' ? '● ' : '◆ '}
+        {title}
+      </span>
+      <span className="text-xs text-muted-foreground">{note}</span>
+    </div>
+  );
+}
 const Index = () => {
   const {
     sensors,
+    testSensors: allTestSensors,
     districts,
     alerts,
     kpiStats,
@@ -51,6 +76,12 @@ const Index = () => {
     refreshData,
   } = useGroundwaterData();
   const { surveyWells, snapshot: surveySnapshot, allReadings: surveyReadings, isLoading: isSurveyLoading } = useSurveyWells();
+  const portableDeviceIds = usePortableDevices();
+  const testSensors = useMemo(() => (SHOW_TEST_DEVICES ? allTestSensors : []), [allTestSensors]);
+  const testDeviceIds = useMemo(
+    () => testSensors.map((s) => s.deviceId).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [testSensors],
+  );
 
   const [selectedDistrict, setSelectedDistrict] = useState<District | null>(null);
   const [selectedSensor, setSelectedSensor] = useState<SensorReading | null>(null);
@@ -73,11 +104,11 @@ const Index = () => {
 
   useEffect(() => {
     if (selectedWell === WELL_ALL_KEY) return;
-    const sensor = sensors.find((item) => item.deviceId === selectedWell);
+    const sensor = [...sensors, ...testSensors].find((item) => item.deviceId === selectedWell);
     if (!sensor) return;
     setSelectedSensor(sensor);
     setIsSensorModalOpen(true);
-  }, [sensors, selectedWell]);
+  }, [sensors, testSensors, selectedWell]);
 
   const handleSensorClick = (sensor: SensorReading) => {
     setSelectedSensor(sensor);
@@ -122,23 +153,46 @@ const Index = () => {
 
   const locationFilter = selectedDistrictName === LOCATION_ALL_KEY ? null : selectedDistrictName;
   const wellFilter = selectedWell === WELL_ALL_KEY ? null : selectedWell;
+  const selectedTestDevice = wellFilter && testDeviceIds.includes(wellFilter) ? wellFilter : null;
   const filteredSensors = useMemo(() => {
+    // A test unit is shown on its own (table row, depth trend) and is never part of any stat.
+    if (selectedTestDevice) return testSensors.filter((sensor) => sensor.deviceId === selectedTestDevice);
     return sensors.filter((sensor) => {
       const matchesLocation = locationFilter ? sensor.district === locationFilter : true;
       const matchesWell = wellFilter ? sensor.deviceId === wellFilter : true;
       return matchesLocation && matchesWell;
     });
-  }, [sensors, locationFilter, wellFilter]);
+  }, [sensors, testSensors, selectedTestDevice, locationFilter, wellFilter]);
 
   const filteredDistricts = useMemo(() => {
     if (!locationFilter) return districts;
     return districts.filter((district) => district.name === locationFilter);
   }, [districts, locationFilter]);
 
+  // The device dropdown holds both kinds: a fixed device filters the live-sensor sections, a portable
+  // device filters the survey sections (readings it took, and the wells it measured).
+  const selectedPortableDevice = wellFilter && portableDeviceIds.includes(wellFilter) ? wellFilter : null;
+  const selectedFixedDevice = wellFilter && !selectedPortableDevice && !selectedTestDevice ? wellFilter : null;
+
+  // Every stored survey reading (all surveys), newest first — not just each well's latest.
+  const surveyRows = useMemo(() => {
+    if (selectedFixedDevice || selectedTestDevice) return [];
+    return surveyReadings.filter(
+      (r) =>
+        (!locationFilter || r.district === locationFilter) &&
+        (!selectedPortableDevice || r.portableDeviceId === selectedPortableDevice),
+    );
+  }, [surveyReadings, locationFilter, selectedPortableDevice, selectedFixedDevice, selectedTestDevice]);
+
   const filteredSurveyWells = useMemo(() => {
-    if (!locationFilter) return surveyWells;
-    return surveyWells.filter((well) => well.district === locationFilter);
-  }, [surveyWells, locationFilter]);
+    if (selectedFixedDevice || selectedTestDevice) return [];
+    const wellIdsForDevice = selectedPortableDevice ? new Set(surveyRows.map((r) => r.wellId)) : null;
+    return surveyWells.filter(
+      (well) =>
+        (!locationFilter || well.district === locationFilter) &&
+        (!wellIdsForDevice || wellIdsForDevice.has(well.wellId)),
+    );
+  }, [surveyWells, locationFilter, selectedPortableDevice, selectedFixedDevice, selectedTestDevice, surveyRows]);
 
   // Survey alerts: only one kind — Critical Water Level, depth to water > 20 m at a well's latest survey reading.
   const surveyAlerts = useMemo<Alert[]>(() => {
@@ -162,12 +216,6 @@ const Index = () => {
     return [...sensorAlerts, ...surveyAlerts];
   }, [alerts, locationFilter, surveyAlerts]);
 
-  // Every stored survey reading (all surveys), newest first — not just each well's latest.
-  const surveyRows = useMemo(
-    () => (locationFilter ? surveyReadings.filter((r) => r.district === locationFilter) : surveyReadings),
-    [surveyReadings, locationFilter],
-  );
-
   const openSurveyWell = (wellId: string) => {
     const well = surveyWells.find((w) => w.wellId === wellId);
     if (well) handleSurveyWellClick(well);
@@ -181,8 +229,16 @@ const Index = () => {
     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, []);
 
+  // Well Insights lists the fixed devices plus the test units (tagged TEST). Test units are added only
+  // here, not to filteredSensors, so they stay out of the stats, depth trend and map.
+  const insightSensors = useMemo(() => {
+    if (wellFilter) return filteredSensors;
+    const tests = locationFilter ? testSensors.filter((s) => s.district === locationFilter) : testSensors;
+    return [...filteredSensors, ...tests];
+  }, [filteredSensors, testSensors, wellFilter, locationFilter]);
+
   const wellRows = useMemo(() => {
-    return filteredSensors.map((sensor) => ({
+    return insightSensors.map((sensor) => ({
       well: sensor.deviceId,
       village: sensor.village,
       district: sensor.district,
@@ -191,7 +247,7 @@ const Index = () => {
       waterLeft: `${Math.max(1, Math.round(30 - sensor.depth))} days`,
       device: sensor.status === 'active' ? 'Active' : 'Inactive',
     }));
-  }, [filteredSensors]);
+  }, [insightSensors]);
 
   // Build time-series chart data: last 14 unique dates, one value per sensor
   const depthTrendData = useMemo(() => {
@@ -256,7 +312,13 @@ const Index = () => {
           selectedDistrict={selectedDistrictName}
           selectedWell={selectedWell}
           districtOptions={availableLocations}
-          wellOptions={Array.from(new Set(sensors.map((s) => s.deviceId))).sort()}
+          wellOptions={[
+            ...Array.from(new Set(sensors.map((s) => s.deviceId))).sort((a, b) =>
+              a.localeCompare(b, undefined, { numeric: true }),
+            ),
+            ...testDeviceIds,
+          ]}
+          portableWellOptions={portableDeviceIds}
           isLive={isLive}
           lastUpdated={lastUpdated}
           onLocationChange={setSelectedDistrictName}
@@ -290,9 +352,19 @@ const Index = () => {
           </div>
 
           {/* KPI Cards */}
+          <DeviceSectionHeading
+            kind="fixed"
+            title="Fixed devices"
+            note="Installed sensors sending live readings"
+          />
           <KPICards stats={kpiStats} isLoading={isLoading} />
 
           {/* Latest Survey Snapshot — most recently completed portable survey */}
+          <DeviceSectionHeading
+            kind="portable"
+            title="Portable devices"
+            note="Handheld units used for periodic well surveys"
+          />
           <SurveySnapshotCards snapshot={surveySnapshot} isLoading={isSurveyLoading} />
 
           {/* Alerts Strip */}
@@ -311,12 +383,12 @@ const Index = () => {
                 </p>
               </div>
               <div className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
-                Layer: Sensor Network
+                <span className="text-teal-700">● Fixed</span> · <span className="text-violet-700">◆ Portable</span>
               </div>
             </div>
         <div className="overflow-hidden">
           <GroundwaterMap
-            sensors={filteredSensors}
+            sensors={selectedTestDevice ? [] : filteredSensors}
             districts={filteredDistricts}
             surveyWells={filteredSurveyWells}
             onSensorClick={handleSensorClick}
@@ -332,7 +404,7 @@ const Index = () => {
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-border">
           <div>
             <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">Depth Trends</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Groundwater depth over time — all devices, last 14 days</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Groundwater depth over time — fixed devices, last 14 days</p>
           </div>
         </div>
         {depthTrendData.length > 0 ? (
@@ -371,14 +443,16 @@ const Index = () => {
           </ResponsiveContainer>
         ) : (
           <div className="flex h-[260px] items-center justify-center text-sm text-muted-foreground">
-            No historical data available for the current selection.
+            {selectedPortableDevice
+              ? 'Portable devices take survey readings, not a live series — see Portable Device Readings below.'
+              : 'No historical data available for the current selection.'}
           </div>
         )}
       </div>
 
       <div className="jal-card overflow-x-auto">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-border">
-          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">Well Insights</h2>
+          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">Well Insights for Fixed Devices</h2>
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
             Click a well in the dropdown or map for details
           </span>
@@ -401,14 +475,16 @@ const Index = () => {
                 <tr
                   key={row.well}
                   onClick={() => {
-                    const sensor = sensors.find((item) => item.deviceId === row.well) ?? null;
+                    const sensor = insightSensors.find((item) => item.deviceId === row.well) ?? null;
                     if (!sensor) return;
                     setSelectedSensor(sensor);
                     setIsSensorModalOpen(true);
                   }}
                   className="cursor-pointer"
                 >
-                  <td className="font-medium text-foreground">{row.well}</td>
+                  <td className="font-medium text-foreground">
+                    {row.well}
+                  </td>
                   <td className="text-center text-muted-foreground">{row.village}</td>
                   <td className="text-center text-muted-foreground">{row.district}</td>
                   <td className="text-center">{row.health}</td>
@@ -419,6 +495,13 @@ const Index = () => {
               ))}
             </tbody>
           </table>
+          {wellRows.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {selectedPortableDevice
+                ? `${selectedPortableDevice} is a portable device — its readings are in Portable Device Readings below.`
+                : 'No fixed devices for the current selection.'}
+            </p>
+          )}
         </div>
       </div>
 
@@ -490,9 +573,9 @@ const Index = () => {
       </div>
       <div className="jal-card overflow-x-auto">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-border">
-          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">Survey Readings</h2>
+          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wide">Portable Device Readings</h2>
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            All surveys · {surveyRows.length} reading{surveyRows.length === 1 ? '' : 's'}
+            {selectedPortableDevice ?? 'All surveys'} · {surveyRows.length} reading{surveyRows.length === 1 ? '' : 's'}
           </span>
         </div>
         {surveyRows.length > 0 ? (
@@ -507,6 +590,7 @@ const Index = () => {
                   <th className="text-center">Survey Date</th>
                   <th className="text-center">Survey Name</th>
                   <th className="text-center">Surveyor</th>
+                  <th className="text-center">Device</th>
                   <th className="text-center">Action</th>
                 </tr>
               </thead>
@@ -533,6 +617,9 @@ const Index = () => {
                       </td>
                       <td className="text-center text-muted-foreground">{row.surveyName}</td>
                       <td className="text-center text-muted-foreground">{row.surveyorName ?? '—'}</td>
+                      <td className="text-center text-muted-foreground whitespace-nowrap">
+                        {row.portableDeviceId ?? '—'}
+                      </td>
                       <td className="text-center">
                         <button
                           className="text-teal-600 font-semibold uppercase text-xs"
@@ -551,7 +638,13 @@ const Index = () => {
             </table>
           </div>
         ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">No survey readings for the current selection.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {selectedTestDevice
+              ? `${selectedTestDevice} is a fixed test device — its readings are in Well Insights and Depth Trends above.`
+              : selectedFixedDevice
+              ? `${selectedFixedDevice} is a fixed device — choose a portable device or All Devices to see survey readings.`
+              : 'No survey readings for the current selection.'}
+          </p>
         )}
       </div>
     </motion.div>

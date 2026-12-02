@@ -6,7 +6,10 @@ import GoogleTranslateDropdown from '@/components/GoogleTranslate';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -15,7 +18,10 @@ interface NavBarProps {
   selectedDistrict: string;
   selectedWell: string;
   districtOptions: string[];
+  /** Fixed (live) devices. */
   wellOptions: string[];
+  /** Portable survey units, listed in their own group. */
+  portableWellOptions?: string[];
   isLive: boolean;
   lastUpdated: Date | null;
   onLocationChange: (location: string) => void;
@@ -31,6 +37,7 @@ export function NavBar({
   selectedWell,
   districtOptions,
   wellOptions,
+  portableWellOptions = [],
   isLive,
   lastUpdated,
   onLocationChange,
@@ -106,11 +113,33 @@ export function NavBar({
             </SelectTrigger>
             <SelectContent className="rounded-xl">
               <SelectItem value="all-wells">All Devices</SelectItem>
-              {wellOptions.map((location) => (
-                <SelectItem key={location} value={location}>
-                  {location}
-                </SelectItem>
-              ))}
+              {wellOptions.length > 0 && (
+                <SelectGroup>
+                  <SelectSeparator />
+                  <SelectLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Fixed devices
+                  </SelectLabel>
+                  {wellOptions.map((deviceId) => (
+                    <SelectItem key={deviceId} value={deviceId}>
+                      {deviceId}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+              {portableWellOptions.length > 0 && (
+                <SelectGroup>
+                  <SelectSeparator />
+                  <SelectLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Portable devices
+                  </SelectLabel>
+                  {portableWellOptions.map((deviceId) => (
+                    <SelectItem key={deviceId} value={deviceId}>
+                      {deviceId}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+
             </SelectContent>
           </Select>
 

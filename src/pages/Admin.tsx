@@ -3394,7 +3394,17 @@ function MasterTablesSection() {
     };
   }, [selectedTable, loadTableData]);
 
-  const keys = tableData.length > 0 ? Object.keys(tableData[0]) : [];
+  // Columns in table order, except that newer columns worth seeing first (device_type, is_test were added
+  // last, so they would otherwise sit at the far right) are moved next to the id.
+  const PRIORITY_KEYS = ['device_type', 'is_test'];
+  const keys = (() => {
+    if (tableData.length === 0) return [];
+    const all = Object.keys(tableData[0]);
+    const priority = PRIORITY_KEYS.filter((k) => all.includes(k));
+    if (!priority.length) return all;
+    const rest = all.filter((k) => !priority.includes(k));
+    return [rest[0], ...priority, ...rest.slice(1)];
+  })();
 
   return (
     <div className="space-y-5">

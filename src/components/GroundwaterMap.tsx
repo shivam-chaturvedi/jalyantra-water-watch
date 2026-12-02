@@ -438,8 +438,8 @@ export function GroundwaterMap({
         <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wider">Legend</h4>
         <div className="space-y-3">
           {([
-            { title: 'Fixed monitoring wells — circles', shape: 'circle' },
-            { title: 'Portable survey wells — diamonds', shape: 'diamond' },
+            { title: 'Fixed devices (live) — circles', shape: 'circle' },
+            { title: 'Portable devices (survey) — diamonds', shape: 'diamond' },
           ] as const).map((group) => (
             <div key={group.shape} className="space-y-1.5">
               <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{group.title}</p>
