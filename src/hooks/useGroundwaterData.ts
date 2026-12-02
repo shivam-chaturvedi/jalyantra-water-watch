@@ -191,6 +191,16 @@ async function fetchSupabaseDashboardSensors(): Promise<SensorReading[]> {
 
 type DeviceLocation = { village: string | null; district: string | null };
 
+/**
+ * Display villages for devices not linked to a location in Supabase (their GPS places them in
+ * Ratnagiri). A Supabase location, once linked, takes precedence over these.
+ */
+const VILLAGE_OVERRIDES: Record<string, string> = {
+  Test: 'Ganapatipule',
+  Test2: 'Jaigad',
+  TestNew: 'Bhatye',
+};
+
 /** Village and district per device from Supabase (device_master → well_master → location_master). */
 async function fetchDeviceLocations(): Promise<Map<string, DeviceLocation>> {
   const locationByDeviceId = new Map<string, DeviceLocation>();
@@ -298,13 +308,24 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
       );
 
       // Supabase is the source of truth for village and district; the GPS-based district guess
-      // is only a fallback for devices not yet linked to a location.
+      // is only a fallback for devices not yet linked to a location. For those, the site name the
+      // installer typed (latest reading, then device meta) stands in for the village.
       const locationByDeviceId = await fetchDeviceLocations();
       const sensorsWithVillage = sensorData.map((sensor) => {
         const location = locationByDeviceId.get(sensor.deviceId);
+        const readingSiteName = sensor.latestRtdbExport?.siteName;
+        const siteName =
+          (typeof readingSiteName === 'string' ? readingSiteName.trim() : '') ||
+          devices?.[sensor.deviceId]?.meta?.siteName?.trim() ||
+          '';
         return {
           ...sensor,
-          village: location?.village || sensor.village || 'Unknown',
+          village:
+            location?.village ||
+            VILLAGE_OVERRIDES[sensor.deviceId] ||
+            siteName ||
+            sensor.village ||
+            'Unknown',
           district: location?.district || sensor.district,
         };
       });
