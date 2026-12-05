@@ -32,9 +32,11 @@ function PumpRunDot({
   cx,
   cy,
   payload,
+  active = false,
 }: {
   cx?: number;
   cy?: number;
+  active?: boolean;
   payload?: {
     isRunStart?: boolean;
     isRunEnd?: boolean;
@@ -43,8 +45,10 @@ function PumpRunDot({
   if (cx == null || cy == null || Number.isNaN(cx) || Number.isNaN(cy)) return null;
   const isStart = Boolean(payload?.isRunStart);
   const isEnd = Boolean(payload?.isRunEnd);
+  // Plain readings are drawn as the line only; dots mark pump start/stop.
+  if (!isStart && !isEnd && !active) return null;
   const fill = isStart ? startColor : isEnd ? endColor : '#64748b';
-  return <circle cx={cx} cy={cy} r={5} fill={fill} stroke="#fff" strokeWidth={1.5} />;
+  return <circle cx={cx} cy={cy} r={isStart || isEnd ? 5 : 3.5} fill={fill} stroke="#fff" strokeWidth={1.5} />;
 }
 
 export function PumpDrawdownChart({
@@ -115,12 +119,12 @@ export function PumpDrawdownChart({
             type="linear"
             dataKey="depth"
             stroke="rgba(15, 23, 42, 0.32)"
-            strokeWidth={2.5}
+            strokeWidth={2}
             dot={<PumpRunDot />}
             connectNulls={false}
             isAnimationActive={false}
-            activeDot={<PumpRunDot />}
-            name="Pump run"
+            activeDot={<PumpRunDot active />}
+            name="Reading"
           />
         </LineChart>
       </ResponsiveContainer>

@@ -234,7 +234,6 @@ export function getDefaultHomeContent(): HomeContent {
         { label: 'Villages Reached', value: '3', note: 'Pilot geographies currently active' },
         { label: 'Districts Covered', value: '3', note: 'Geographies represented in the dataset' },
         { label: 'Readings Captured', value: '12K+', note: 'Historical samples and event points' },
-        { label: 'Water Observed', value: '38K m', note: 'Approximate cumulative water monitored' },
       ],
       actionableInsights: [
         {

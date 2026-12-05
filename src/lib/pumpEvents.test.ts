@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPumpRunSegments,
+  pumpWindowChartRows,
   segmentIntoPumpEvents,
   summarize24h,
   type PumpRunSegment,
@@ -46,5 +47,21 @@ describe('pump run detection', () => {
 
     expect(summary.pumpRuns).toBe(1);
     expect(summary.maxDrawdown).toBeCloseTo(0.06);
+  });
+});
+
+describe('pumpWindowChartRows', () => {
+  it('plots readings even when no pump run qualifies (device 06, 3 Dec)', () => {
+    const flat = [point('a', 0, 0.49), point('b', 1, 0.49), point('c', 2, 0.5), point('d', 3, 0.5)];
+    const rows = pumpWindowChartRows(flat, runs(flat));
+    expect(rows.filter((r) => r.depth != null)).toHaveLength(4);
+    expect(rows.some((r) => r.isRunStart || r.isRunEnd)).toBe(false);
+  });
+
+  it('breaks the line between power-on sessions', () => {
+    const pts = [point('a', 0, 1), point('b', 1, 1), point('c', 40, 1.1), point('d', 41, 1.1)];
+    const rows = pumpWindowChartRows(pts, []);
+    expect(rows).toHaveLength(5);
+    expect(rows[2]!.depth).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import {
 import { SurveyWellPoint } from '@/lib/surveyData';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
+import { deviceStatusLabel } from '@/lib/deviceStatusLabel';
 
 interface GroundwaterMapProps {
   sensors: SensorReading[];
@@ -337,7 +338,7 @@ export function GroundwaterMap({
                           "w-1.5 h-1.5",
                           sensor.status === 'active' ? 'bg-depth-safe' : 'bg-muted-foreground'
                         )} style={{ borderRadius: '1px' }} />
-                        {sensor.status === 'active' ? 'Active' : 'Offline'}
+                        {deviceStatusLabel(sensor.status)}
                       </span>
                     </div>
                     <div className="flex justify-between items-center gap-2">

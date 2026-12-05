@@ -212,11 +212,19 @@ type DeviceRegistry = {
   testDeviceIds: Set<string>;
 };
 
+/**
+ * Known test and portable units, mirroring device_master (supabase/manual/device_type_portable_20261202.sql).
+ * Seeded before the Supabase lookup so they stay off the fixed-device dashboard even when Supabase
+ * is unreachable (e.g. the project is paused or over quota).
+ */
+export const KNOWN_TEST_DEVICE_IDS = ['Test', 'Test2', 'TestNew'];
+export const KNOWN_PORTABLE_DEVICE_IDS = ['Porta-01', 'Portable Device ID 1', 'WEL-578F1C-001'];
+
 /** Location and fixed/portable type per device from Supabase. */
 async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
   const locationByDeviceId = new Map<string, DeviceLocation>();
-  const portableDeviceIds = new Set<string>();
-  const testDeviceIds = new Set<string>();
+  const portableDeviceIds = new Set<string>(KNOWN_PORTABLE_DEVICE_IDS);
+  const testDeviceIds = new Set<string>(KNOWN_TEST_DEVICE_IDS);
 
   try {
     const [deviceResult, wellResult, locationResult] = await Promise.all([

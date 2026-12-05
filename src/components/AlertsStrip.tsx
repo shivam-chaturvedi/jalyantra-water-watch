@@ -73,7 +73,10 @@ export function AlertsStrip({ alerts, onAlertClick, onDismiss }: AlertsStripProp
             >
               <Icon className={cn("w-4 h-4 flex-shrink-0", styles.icon)} />
               <span className="font-semibold text-foreground">{alert.label ?? alert.district}:</span>
-              <span className="text-muted-foreground">{alert.message}</span>
+              <span className="flex flex-col">
+                <span className="text-muted-foreground">{alert.message}</span>
+                {alert.note && <span className="text-xs text-foreground/80 italic">{alert.note}</span>}
+              </span>
               {onDismiss && (
                 <button
                   onClick={(e) => {

@@ -107,7 +107,7 @@ function HeroCarousel({ items }: { items: string[] }) {
 }
 
 export default function Home() {
-  const { kpiStats, totalReadings, totalWaterMonitored } = useGroundwaterData();
+  const { kpiStats, totalReadings } = useGroundwaterData();
   const location = useLocation();
   const flagsQuery = useSiteFlags();
   const pagesQuery = useAppPages();
@@ -205,12 +205,15 @@ export default function Home() {
           { label: "Villages Reached", value: String(homeContent.dashboard.stats[0]?.value ?? "0"), note: "Tracked from the current program" },
           { label: "Districts Covered", value: String(homeContent.dashboard.stats[2]?.value ?? "0"), note: "Geographies represented in the dataset" },
           { label: "Total Readings", value: String(totalReadings), note: "Historical samples and event points" },
-          { label: "Water Observed", value: totalWaterMonitored > 0 ? `${(totalWaterMonitored / 1000).toFixed(1)}K m` : "0", note: "Approximate cumulative water monitored" },
         ]
-  ).map((metric) =>
-    // Readings count is always live from Supabase; CMS value is only a fallback while loading
-    liveReadingsValue && /reading/i.test(metric.label) ? { ...metric, value: liveReadingsValue } : metric,
-  );
+  )
+    // "Water Observed" was dropped (2026-12-05). Filtered here too so a copy saved in the CMS content
+    // (site content in Supabase) stays hidden without editing that data.
+    .filter((metric) => !/water observed/i.test(metric.label))
+    .map((metric) =>
+      // Readings count is always live from Supabase; CMS value is only a fallback while loading
+      liveReadingsValue && /reading/i.test(metric.label) ? { ...metric, value: liveReadingsValue } : metric,
+    );
   const actionableInsights =
     dashboardContent.actionableInsights.length > 0
       ? dashboardContent.actionableInsights
@@ -620,7 +623,7 @@ Details: ${contactInfo.details}`,
                 High-level outcomes for communities and the monitoring network.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {impactMetrics.map((metric) => (
                 <div key={metric.label} className="rounded-[24px] border border-teal-100 bg-card/80 p-5 shadow-sm">
                   <p className="text-xs uppercase tracking-[0.25em] text-teal-600 font-semibold">{metric.label}</p>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { KNOWN_PORTABLE_DEVICE_IDS } from '@/hooks/useGroundwaterData';
 
 /**
  * Portable survey units from device_master (device_type = 'portable'), excluding test units.
@@ -18,7 +19,10 @@ export function usePortableDevices(): string[] {
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) {
-          console.error('Failed to fetch portable devices', error);
+          // Supabase unreachable (e.g. over quota): fall back to the known portable units so the
+          // dropdown still lists them.
+          console.error('Failed to fetch portable devices; using known list', error);
+          setDeviceIds([...KNOWN_PORTABLE_DEVICE_IDS].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
           return;
         }
         setDeviceIds(

@@ -355,8 +355,16 @@ export async function syncPortableReadings(): Promise<PortableSyncResult> {
     surveysByWell.set(m.well_id, list);
   }
 
+  // A reading can only belong to a survey that existed when it was taken (12 h slack for device clock
+  // drift). Without this, every new survey pushed to latestSurvey/ re-claimed old readings of the same
+  // well on the next sync, so one reading showed up under several surveys.
+  const SURVEY_CLOCK_SLACK_MS = 12 * 60 * 60 * 1000;
   const resolveSurvey = (r: PortableReading): string | null => {
-    const candidates = surveysByWell.get(r.wellId) ?? [];
+    const takenMs = Date.parse(r.timestamp);
+    const candidates = (surveysByWell.get(r.wellId) ?? []).filter((c) => {
+      const createdMs = Date.parse(c.createdAt);
+      return !Number.isFinite(createdMs) || !Number.isFinite(takenMs) || createdMs <= takenMs + SURVEY_CLOCK_SLACK_MS;
+    });
     const has = (id: string | null | undefined) => !!id && candidates.some((c) => c.surveyId === id);
     if (has(r.surveyIdHint)) return r.surveyIdHint;
     if (has(pushedMeta?.surveyId)) return pushedMeta!.surveyId;

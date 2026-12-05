@@ -19,14 +19,34 @@ const FORTY_EIGHT_H_MS = 48 * 60 * 60 * 1000;
 
 export { TWENTY_FOUR_H_MS, FORTY_EIGHT_H_MS };
 
-export type PumpDrawdownRangePreset = '24h' | '48h';
+/** Pump-connected trend ranges: 24h/48h show individual pump runs; 1m/3m show the daily depth trend. */
+export type PumpDrawdownRangePreset = '24h' | '48h' | '1m' | '3m';
+
+export const DEFAULT_PUMP_RANGE: PumpDrawdownRangePreset = '1m';
 
 export function pumpDrawdownRangeHours(preset: PumpDrawdownRangePreset): number {
-  return preset === '24h' ? 24 : 48;
+  if (preset === '24h') return 24;
+  if (preset === '48h') return 48;
+  if (preset === '1m') return 30 * 24;
+  return 90 * 24;
+}
+
+/** Long ranges are too dense for per-run dots, so they chart daily medians instead. */
+export function isLongPumpRange(preset: PumpDrawdownRangePreset): boolean {
+  return preset === '1m' || preset === '3m';
 }
 
 export function pumpDrawdownRangeLabel(preset: PumpDrawdownRangePreset): string {
-  return preset === '24h' ? '24-hour' : '48-hour';
+  if (preset === '24h') return '24-hour';
+  if (preset === '48h') return '48-hour';
+  if (preset === '1m') return '1-month';
+  return '3-month';
+}
+
+/** Human-readable window length, e.g. "48 hours" or "30 days". */
+export function pumpDrawdownRangeSpan(preset: PumpDrawdownRangePreset): string {
+  const hours = pumpDrawdownRangeHours(preset);
+  return hours <= 48 ? `${hours} hours` : `${hours / 24} days`;
 }
 
 /** Latest trustworthy sample instant for a sensor — used to anchor rolling windows. */
@@ -54,7 +74,7 @@ export type RollingPumpWindow = {
 /** @deprecated Use RollingPumpWindow */
 export type Rolling24hWindow = RollingPumpWindow;
 
-/** Rolling pump window ending at the latest sample — 24h or 48h. */
+/** Rolling pump window ending at the latest sample — 24h, 48h, 1 month or 3 months. */
 export function getRollingPumpWindow(
   sensor: {
     history: SensorHistoryPoint[];
@@ -354,6 +374,40 @@ export function pumpRunSegmentsToChartRows(segments: PumpRunSegment[]): PumpChar
         runIndex: null,
       });
     }
+  });
+  return rows;
+}
+
+/** Readings further apart than this are separate power-on sessions; the line is broken between them. */
+const PUMP_CHART_SESSION_GAP_MS = 15 * 60 * 1000;
+
+/**
+ * Every reading in the window as a depth line, with detected pump runs marked on it (green start,
+ * red stop). Readings are plotted even when no run qualifies, so a quiet window still shows its
+ * depth instead of an empty chart. Gaps longer than a power-on session break the line.
+ */
+export function pumpWindowChartRows(points: SensorHistoryPoint[], segments: PumpRunSegment[]): PumpChartRow[] {
+  const starts = new Map(segments.map((s) => [s.startPoint.timestamp, s.runIndex]));
+  const ends = new Map(segments.map((s) => [s.endPoint.timestamp, s.runIndex]));
+  const sorted = points
+    .filter((p) => Number.isFinite(p.timestamp) && Number.isFinite(p.depth))
+    .sort((a, b) => a.timestamp - b.timestamp);
+  const rows: PumpChartRow[] = [];
+  sorted.forEach((p, i) => {
+    const prev = sorted[i - 1];
+    if (prev && p.timestamp - prev.timestamp > PUMP_CHART_SESSION_GAP_MS) {
+      rows.push({ timeMs: Math.floor((prev.timestamp + p.timestamp) / 2), depth: null, label: '', runIndex: null });
+    }
+    const startRun = starts.get(p.timestamp);
+    const endRun = ends.get(p.timestamp);
+    rows.push({
+      timeMs: p.timestamp,
+      depth: p.depth,
+      label: chartPointLabel(p),
+      runIndex: startRun ?? endRun ?? null,
+      ...(startRun != null ? { isRunStart: true } : {}),
+      ...(endRun != null && startRun == null ? { isRunEnd: true } : {}),
+    });
   });
   return rows;
 }

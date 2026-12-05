@@ -35,6 +35,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
+import { deviceStatusLabel } from '@/lib/deviceStatusLabel';
 
 const LOCATION_ALL_KEY = 'all-locations';
 const WELL_ALL_KEY = 'all-wells';
@@ -42,10 +43,10 @@ const WELL_ALL_KEY = 'all-wells';
 /**
  * Test units (device_master.is_test: fixed sensors used for testing) in the device dropdown's Fixed
  * group and in Well Insights, for checking reading accuracy. They are never part of the KPIs,
- * district stats, alerts or map. Visible to everyone for the local demo; make this admin-only
- * (or false) before deploying.
+ * district stats, alerts or map. Hidden since the 2026-12-04 review (Test/Test2/TestNew are being
+ * retired); set back to true to show them again — their data is not deleted.
  */
-const SHOW_TEST_DEVICES = true;
+const SHOW_TEST_DEVICES = false;
 
 /** Heading that separates the fixed-device and portable-device parts of the dashboard. */
 function DeviceSectionHeading({ kind, title, note }: { kind: 'fixed' | 'portable'; title: string; note: string }) {
@@ -245,7 +246,7 @@ const Index = () => {
       health: sensor.depth > 20 ? 'Critical' : sensor.depth > 10 ? 'Stressed' : 'Healthy',
       trend: `${sensor.depth.toFixed(1)}m`,
       waterLeft: `${Math.max(1, Math.round(30 - sensor.depth))} days`,
-      device: sensor.status === 'active' ? 'Active' : 'Inactive',
+      device: deviceStatusLabel(sensor.status, 'Inactive'),
     }));
   }, [insightSensors]);
 

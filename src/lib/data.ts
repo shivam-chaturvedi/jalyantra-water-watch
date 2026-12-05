@@ -2,6 +2,7 @@ import {
   DEVICE_ONLINE_MAX_AGE_MS,
   readingQualityOk,
 } from '../../supabase/functions/_shared/sensorLogic';
+import { OFFLINE_ALERT_NOTE } from '@/lib/deviceStatusLabel';
 
 /** Known RTDB fields; Firebase may include additional keys — those are preserved in `rtdbExport`. */
 export interface FirebaseReadingEntry {
@@ -517,6 +518,8 @@ export interface Alert {
   /** Survey alerts point at a surveyed well rather than a district. */
   surveyWellId?: string;
   message: string;
+  /** Optional second line shown under the message (display only). */
+  note?: string;
   severity: 'warning' | 'critical' | 'info';
   timestamp: string;
 }
@@ -937,6 +940,7 @@ export function generateAlerts(districts: District[], sensors: SensorReading[] =
       type: 'offline_sensor',
       district: 'Network',
       message: `${offline.length} of ${sensors.length} wells offline (no reading in the last 24 h)`,
+      ...(OFFLINE_ALERT_NOTE ? { note: OFFLINE_ALERT_NOTE } : {}),
       severity: offline.length === sensors.length ? 'critical' : 'warning',
       timestamp: now,
     });

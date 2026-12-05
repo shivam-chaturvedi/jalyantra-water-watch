@@ -2,7 +2,7 @@ import { SensorReading } from '@/lib/data';
 import {
   buildPumpRunSegments,
   filterPointsSince,
-  pumpRunSegmentsToChartRows,
+  pumpWindowChartRows,
   segmentIntoPumpEvents,
 } from '@/lib/pumpEvents';
 import { PumpDrawdownChart } from '@/components/PumpDrawdownChart';
@@ -21,7 +21,7 @@ export function FocusedDevicePanel({ sensor }: FocusedDevicePanelProps) {
   const points24h = filterPointsSince(sensor.history, since);
   const events = segmentIntoPumpEvents(points24h);
   const segments = buildPumpRunSegments(events);
-  const chartRows = pumpRunSegmentsToChartRows(segments);
+  const chartRows = pumpWindowChartRows(points24h, segments);
 
   const drawdowns = segments.map((segment) => Math.max(0, segment.drawdown));
   const maxDrawdown = drawdowns.length ? Math.max(...drawdowns) : 0;

@@ -16,9 +16,14 @@ import {
   buildPumpRunSegments,
   computeDailyMedianDepths,
   dailyMediansToChartRows,
+  DEFAULT_PUMP_RANGE,
   getRollingPumpWindow,
+  isLongPumpRange,
+  pumpDrawdownRangeHours,
   pumpDrawdownRangeLabel,
+  pumpDrawdownRangeSpan,
   pumpRunSegmentsToChartRows,
+  pumpWindowChartRows,
   rangeDaysForPreset,
   segmentIntoPumpEvents,
   summarize24h,
@@ -34,6 +39,7 @@ import { DailyMedianDepthChart } from '@/components/DailyMedianDepthChart';
 import { PumpRunSummaryTable } from '@/components/PumpRunSummaryTable';
 import { downloadDataAsCsv } from '@/lib/csv';
 import { fullHistoryForExport, useSensorWithHistory } from '@/hooks/useSensorWithHistory';
+import { deviceStatusLabel } from '@/lib/deviceStatusLabel';
 
 interface SensorDetailModalProps {
   sensor: SensorReading | null;
@@ -44,7 +50,7 @@ interface SensorDetailModalProps {
 
 export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onViewHistory }: SensorDetailModalProps) {
   const [nonPumpRange, setNonPumpRange] = useState<NonPumpRangePreset>('month');
-  const [pumpRange, setPumpRange] = useState<PumpDrawdownRangePreset>('48h');
+  const [pumpRange, setPumpRange] = useState<PumpDrawdownRangePreset>(DEFAULT_PUMP_RANGE);
   const [locationDetails, setLocationDetails] = useState<{ villageCity: string | null; taluka: string | null } | null>(null);
   const [wellAlerts, setWellAlerts] = useState<
     { alertCode: string; alertName: string | null; triggerValue: string; status: string; triggeredAt: string }[]
@@ -52,8 +58,11 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
   const [alertsLoading, setAlertsLoading] = useState(false);
 
   const pumpConnected = loadedSensor ? isPumpConnectedDevice(loadedSensor) : true;
-  // Pump wells chart the last 48 h; other wells chart the selected 7/30/90 days.
-  const sensor = useSensorWithHistory(loadedSensor, pumpConnected ? 2 : rangeDaysForPreset(nonPumpRange));
+  // Pump wells chart the selected 24h/48h/1-month/3-month window; other wells the selected 7/30/90 days.
+  const sensor = useSensorWithHistory(
+    loadedSensor,
+    pumpConnected ? Math.ceil(pumpDrawdownRangeHours(pumpRange) / 24) : rangeDaysForPreset(nonPumpRange),
+  );
 
   useEffect(() => {
     if (!sensor) {
@@ -142,24 +151,30 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
         points: [] as ReturnType<typeof getRollingPumpWindow>['points'],
         segments: [] as ReturnType<typeof buildPumpRunSegments>,
         chartRows: [] as ReturnType<typeof pumpRunSegmentsToChartRows>,
+        medianRows: [] as ReturnType<typeof dailyMediansToChartRows>,
         summary: { currentWaterLevel: null, pumpRuns: 0, maxDrawdown: 0, avgDrawdownRate: 0, runsWithDuration: 0 },
         xDomain: [0, 0] as [number, number],
         rangeLabel: pumpDrawdownRangeLabel(pumpRange),
-        hours: pumpRange === '24h' ? 24 : 48,
+        hours: pumpDrawdownRangeHours(pumpRange),
       };
     }
 
     const rolling = getRollingPumpWindow(sensor, pumpRange);
     const points = rolling.points;
     const segments = buildPumpRunSegments(segmentIntoPumpEvents(points));
-    const chartRows = pumpRunSegmentsToChartRows(segments);
+    const chartRows = pumpWindowChartRows(points, segments);
     const summary = summarize24h(points);
+    // 1-month / 3-month views plot the daily median depth; per-run dots would be unreadable.
+    const medianRows = isLongPumpRange(pumpRange)
+      ? dailyMediansToChartRows(computeDailyMedianDepths(points, rolling.sinceMs))
+      : [];
 
     return {
       rolling,
       points,
       segments,
       chartRows,
+      medianRows,
       summary,
       xDomain: [rolling.sinceMs, rolling.anchorMs] as [number, number],
       rangeLabel: pumpDrawdownRangeLabel(pumpRange),
@@ -174,16 +189,20 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
     points: points24h,
     segments: pumpSegments24h,
     chartRows: chartRows24h,
+    medianRows: pumpMedianRows,
     summary: summary24h,
     xDomain: pumpChartXDomain,
     rangeLabel: pumpRangeLabel,
-    hours: pumpRangeHours,
     rolling: rollingPump,
   } = pumpChartData;
   const hasReadingsInWindow = points24h.length > 0;
   const currentLevelDisplay =
     summary24h.currentWaterLevel !== null ? summary24h.currentWaterLevel : sensor.depth;
-  const hasPumpChartData = chartRows24h.some((r) => r.depth !== null);
+  const longPumpRange = isLongPumpRange(pumpRange);
+  const pumpRangeSpan = pumpDrawdownRangeSpan(pumpRange);
+  const hasPumpChartData = longPumpRange
+    ? pumpMedianRows.length > 0
+    : chartRows24h.some((r) => r.depth !== null);
   const hasNonPumpChartData = nonPumpMedianRows.length > 0;
   const lastSyncLabel = formatLastSyncDate(sensor);
   const validationNotes = sensor.validationFlags ?? [];
@@ -269,7 +288,7 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
                         sensor.status === 'active' ? 'text-depth-safe' : 'text-muted-foreground'
                       )}
                     >
-                      {sensor.status === 'active' ? 'Active' : 'Offline'}
+                      {deviceStatusLabel(sensor.status)}
                     </p>
                   </div>
 
@@ -360,22 +379,27 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
                       <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                         <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
                           <BarChart3 className="w-4 h-4 text-accent" />
-                          {pumpRangeLabel} pump drawdown
+                          Pump Draw Down and Depth Trend
                         </h3>
                         <span className="text-[11px] text-muted-foreground leading-snug max-w-md text-left">
-                          Green dots = pump start; red dots = pump stop. Window: {windowStartLabel} → {windowEndLabel} ({pumpRangeHours} hours).
+                          {longPumpRange
+                            ? `${pumpRangeLabel} depth trend: daily median depth while the pump ran. Pump runs below cover the whole window.`
+                            : `${pumpRangeLabel} pump drawdown: every reading, with green dots at pump start and red dots at pump stop.`}{' '}
+                          Window: {windowStartLabel} → {windowEndLabel} ({pumpRangeSpan}).
                         </span>
                       </div>
                       <Select
                         value={pumpRange}
                         onValueChange={(value) => setPumpRange(value as PumpDrawdownRangePreset)}
                       >
-                        <SelectTrigger className="h-9 max-w-xs rounded-lg">
+                        <SelectTrigger className="h-9 max-w-sm rounded-lg">
                           <SelectValue placeholder="Select range" />
                         </SelectTrigger>
                         <SelectContent className="z-[70]">
-                          <SelectItem value="24h">Last 24 hours</SelectItem>
-                          <SelectItem value="48h">Last 48 hours</SelectItem>
+                          <SelectItem value="1m">Depth Trend (Last 1 Month)</SelectItem>
+                          <SelectItem value="3m">Depth Trend (Last 3 Months)</SelectItem>
+                          <SelectItem value="24h">24 Hours Pump Draw Down (Last 24 Hours)</SelectItem>
+                          <SelectItem value="48h">48 Hours Pump Draw Down (Last 48 Hours)</SelectItem>
                         </SelectContent>
                       </Select>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -385,7 +409,7 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
                             {currentLevelDisplay}m
                             {!hasReadingsInWindow && (
                               <span className="block text-[10px] font-normal text-muted-foreground normal-case">
-                                No samples in {pumpRangeHours}h
+                                No samples in {pumpRangeSpan}
                               </span>
                             )}
                           </p>
@@ -411,7 +435,9 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
                       </div>
                     </div>
                     <div className="w-full">
-                      {hasPumpChartData ? (
+                      {hasPumpChartData && longPumpRange ? (
+                        <DailyMedianDepthChart rows={pumpMedianRows} />
+                      ) : hasPumpChartData ? (
                         <PumpDrawdownChart
                           rows={chartRows24h}
                           segments={pumpSegments24h}
@@ -419,11 +445,11 @@ export function SensorDetailModal({ sensor: loadedSensor, isOpen, onClose, onVie
                         />
                       ) : (
                         <div className="flex h-full min-h-[14rem] items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-4 text-center text-sm text-muted-foreground">
-                          No depth readings in the last {pumpRangeHours} hours. Data appears only while the pump is powered on.
+                          No depth readings in the last {pumpRangeSpan}. Data appears only while the pump is powered on.
                         </div>
                       )}
                     </div>
-                    <div className="mt-4">
+                    <div className={cn('mt-4', longPumpRange && 'max-h-72 overflow-y-auto')}>
                       <PumpRunSummaryTable segments={pumpSegments24h} />
                     </div>
                   </div>
