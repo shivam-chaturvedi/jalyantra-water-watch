@@ -117,9 +117,11 @@ export function DistrictPanel({ district, isOpen, onClose, onViewAllSensors }: D
                 {(() => {
                   // Shown as water-level change: depth going down means the water came up (improving).
                   const { waterLevelChange, trend } = describeWaterLevelChange(district.change30Days);
-                  const colorClass =
-                    trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
-                  const TrendIcon = trend === 'rising' ? TrendingUp : trend === 'falling' ? TrendingDown : Minus;
+                  const hasTrend = (district.change30DaysWellCount ?? 0) > 0;
+                  const colorClass = !hasTrend
+                    ? 'text-muted-foreground'
+                    : trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
+                  const TrendIcon = !hasTrend ? Minus : trend === 'rising' ? TrendingUp : trend === 'falling' ? TrendingDown : Minus;
                   return (
                     <div className="jal-card">
                       <div className="flex items-center gap-2 mb-2">
@@ -127,10 +129,12 @@ export function DistrictPanel({ district, isOpen, onClose, onViewAllSensors }: D
                         <span className="text-xs text-muted-foreground">30-Day Water Level</span>
                       </div>
                       <p className={cn('text-2xl font-bold', colorClass)}>
-                        {waterLevelChange > 0 ? '+' : ''}{waterLevelChange.toFixed(1)}m
+                        {hasTrend ? `${waterLevelChange > 0 ? '+' : ''}${waterLevelChange.toFixed(1)}m` : '—'}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {trend === 'rising' ? 'Improving' : trend === 'falling' ? 'Declining' : 'Stable'}
+                        {!hasTrend
+                          ? 'No trend yet (needs 7+ days of readings)'
+                          : `${trend === 'rising' ? 'Improving' : trend === 'falling' ? 'Declining' : 'Stable'} · ${district.change30DaysWellCount} well${district.change30DaysWellCount === 1 ? '' : 's'}`}
                       </p>
                     </div>
                   );

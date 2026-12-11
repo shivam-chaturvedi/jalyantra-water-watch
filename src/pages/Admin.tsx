@@ -3695,7 +3695,6 @@ function MasterTablesSection() {
 
                   const devicePayload: Record<string, unknown> = {
                     device_serial_number: deviceId,
-                    status: 'Active',
                   };
                   if (wellReady) devicePayload.well_id = wellId;
                   if (meta.startStopMethod) devicePayload.start_stop_method = String(meta.startStopMethod);
@@ -3706,9 +3705,10 @@ function MasterTablesSection() {
                     .eq('device_id', deviceId)
                     .maybeSingle();
                   if (existingDevice) {
+                    // status is not overwritten: an admin may have set it to Inactive (stolen, out for repair).
                     await supabase.from('device_master').update(devicePayload).eq('device_id', deviceId);
                   } else {
-                    await supabase.from('device_master').insert({ device_id: deviceId, ...devicePayload });
+                    await supabase.from('device_master').insert({ device_id: deviceId, ...devicePayload, status: 'Active' });
                   }
 
                   devCount++;

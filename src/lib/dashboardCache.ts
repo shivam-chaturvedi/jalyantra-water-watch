@@ -14,6 +14,9 @@ interface CachedDashboardData {
 }
 
 const CACHE_KEY = 'jalyantra-dashboard-cache';
+/** Bump when the cached shape or a cached calculation changes, so older copies are not shown.
+ *  2: per-well 30-day change (District.change30DaysWellCount), water-level sign fix (2026-12-11). */
+export const DASHBOARD_CACHE_VERSION = 2;
 const CACHE_MAX_AGE_MINUTES = 30;
 
 /**
@@ -44,7 +47,7 @@ export function loadDashboardCache(): CachedDashboardData | null {
  * Check if cached data is still valid (not older than max age)
  */
 export function isCacheValid(cache: CachedDashboardData | null): boolean {
-  if (!cache) return false;
+  if (!cache || cache.version !== DASHBOARD_CACHE_VERSION) return false;
   const cacheAgeMinutes = (Date.now() - cache.timestamp) / (1000 * 60);
   return cacheAgeMinutes < CACHE_MAX_AGE_MINUTES;
 }

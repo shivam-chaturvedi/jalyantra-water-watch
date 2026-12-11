@@ -34,7 +34,8 @@ export function SurveyHistoryModal({ well, isOpen, onClose }: SurveyHistoryModal
 
   const handleExport = () => {
     downloadDataAsCsv(
-      `${well.wellId}-survey-history.csv`,
+      // Named after the well, not its internal ID (e.g. WEL-DEMO0001).
+      `${(well.wellName || well.wellId).trim().replace(/[^A-Za-z0-9]+/g, '-')}-survey-history.csv`,
       readings.map((r) => ({
         survey: r.surveyName,
         surveyor: r.surveyorName,

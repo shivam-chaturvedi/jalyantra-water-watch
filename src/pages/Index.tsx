@@ -281,6 +281,16 @@ const Index = () => {
       return row;
     });
   }, [filteredSensors]);
+  // Days with a value per device: a device with a single day can't draw a line, so it gets a dot.
+  const depthTrendPointCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    depthTrendData.forEach((row) =>
+      Object.keys(row).forEach((key) => {
+        if (key !== 'date') counts.set(key, (counts.get(key) ?? 0) + 1);
+      }),
+    );
+    return counts;
+  }, [depthTrendData]);
   const depthTrendMax = useMemo(() => {
     const depths = depthTrendData.flatMap((row) =>
       Object.entries(row)
@@ -292,7 +302,7 @@ const Index = () => {
   const depthTrendUpperBound = Math.max(16, Math.ceil(depthTrendMax / 2) * 2);
   const depthTrendTicks = useMemo(() => {
     const ticks: number[] = [];
-    for (let value = 2; value <= depthTrendUpperBound; value += 2) ticks.push(value);
+    for (let value = 0; value <= depthTrendUpperBound; value += 2) ticks.push(value);
     if (ticks.length === 0) ticks.push(2, depthTrendUpperBound);
     return ticks;
   }, [depthTrendUpperBound]);
@@ -421,7 +431,7 @@ const Index = () => {
                   <YAxis
                     tick={{ fontSize: 10, fill: '#94a3b8' }}
                     width={46}
-                    domain={[2, depthTrendUpperBound]}
+                    domain={[0, depthTrendUpperBound]}
                     ticks={depthTrendTicks}
                     tickFormatter={(v: number) => `${v}m`}
                   />
@@ -437,7 +447,7 @@ const Index = () => {
                   dataKey={s.deviceId}
                   stroke={chartColors[i % chartColors.length]}
                   strokeWidth={2}
-                  dot={false}
+                  dot={(depthTrendPointCount.get(s.deviceId) ?? 0) <= 1 ? { r: 4, strokeWidth: 2 } : false}
                   connectNulls
                 />
               ))}
@@ -556,15 +566,17 @@ const Index = () => {
                   {(() => {
                     // Water-level change: depth going down means the water came up (improving).
                     const { waterLevelChange, trend } = describeWaterLevelChange(district.change30Days);
-                    const colorClass =
-                      trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
+                    const hasTrend = (district.change30DaysWellCount ?? 0) > 0;
+                    const colorClass = !hasTrend
+                      ? 'text-muted-foreground'
+                      : trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
                     return (
                       <>
                         <td className={`text-center font-mono ${colorClass}`}>
-                          {waterLevelChange > 0 ? '+' : ''}{waterLevelChange.toFixed(1)}m
+                          {hasTrend ? `${waterLevelChange > 0 ? '+' : ''}${waterLevelChange.toFixed(1)}m` : '—'}
                         </td>
                         <td className={`text-center font-mono ${colorClass}`}>
-                          {trend === 'rising' ? '↑ Rising' : trend === 'falling' ? '↓ Falling' : 'Stable'}
+                          {!hasTrend ? 'No trend yet' : trend === 'rising' ? '↑ Rising' : trend === 'falling' ? '↓ Falling' : 'Stable'}
                         </td>
                       </>
                     );
@@ -599,7 +611,7 @@ const Index = () => {
             <table className="professional-table">
               <thead>
                 <tr>
-                  <th>Well Name/Id</th>
+                  <th>Well Name</th>
                   <th className="text-center">Village</th>
                   <th className="text-center">District</th>
                   <th className="text-center">Depth to Water</th>
@@ -616,10 +628,8 @@ const Index = () => {
                   return (
                     <tr key={row.id} onClick={() => openSurveyWell(row.wellId)} className="cursor-pointer">
                       <td className="font-medium text-foreground">
+                        {/* Internal well IDs (e.g. WEL-DEMO0001) are not shown publicly; the name is enough. */}
                         {row.wellName}
-                        {row.wellName !== row.wellId && (
-                          <span className="block text-[11px] font-mono text-muted-foreground">{row.wellId}</span>
-                        )}
                       </td>
                       <td className="text-center text-muted-foreground">{row.village}</td>
                       <td className="text-center text-muted-foreground">{row.district}</td>

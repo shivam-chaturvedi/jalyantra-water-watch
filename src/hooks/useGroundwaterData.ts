@@ -27,7 +27,7 @@ import {
 import { fetchAllDeviceMasterData, type DeviceMasterData } from '@/lib/siteAdmin';
 import { supabase } from '@/lib/supabaseClient';
 import { DEVICE_ONLINE_MAX_AGE_MS } from '../../supabase/functions/_shared/sensorLogic';
-import { saveDashboardCache, loadDashboardCache, isCacheValid } from '@/lib/dashboardCache';
+import { saveDashboardCache, loadDashboardCache, isCacheValid, DASHBOARD_CACHE_VERSION } from '@/lib/dashboardCache';
 
 const SUPABASE_DASHBOARD_RAW_LIMIT = 5000;
 
@@ -230,8 +230,12 @@ export const KNOWN_TEST_DEVICE_IDS = [
   'WEL-578F1C-001',
 ];
 export const KNOWN_PORTABLE_DEVICE_IDS = ['Porta-01'];
-/** Retired units, mirroring device_master.status = 'Inactive'. 13 (Buldhana) was stolen (2026-12-11). */
-export const KNOWN_INACTIVE_DEVICE_IDS = ['13'];
+/**
+ * Retired units hidden from the dashboard, mirroring device_master.status = 'Inactive'.
+ * Empty for now: 13 (Buldhana, stolen 2026-12-11) stays listed so the dashboard shows all 9 installed devices;
+ * it shows as offline and has no effect on trends (wellDepthChange30Days skips wells without recent readings).
+ */
+export const KNOWN_INACTIVE_DEVICE_IDS: string[] = [];
 
 /** Location and fixed/portable type per device from Supabase. */
 async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
@@ -403,7 +407,7 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
         alerts: alertData,
         kpiStats: kpiData,
         timestamp: Date.now(),
-        version: 1,
+        version: DASHBOARD_CACHE_VERSION,
       });
 
       setIsLoading(false);

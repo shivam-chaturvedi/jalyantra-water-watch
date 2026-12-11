@@ -503,11 +503,13 @@ export interface District {
   sensorCount: number;
   criticalPercentage: number;
   /**
-   * Change in average DEPTH to water over the last 30 days (recent avg - older avg), in metres.
-   * Positive = water is deeper = water level fell. Negative = water level rose.
-   * For display use describeWaterLevelChange(), which turns this into a water-level change.
+   * Change in DEPTH to water over the last 30 days, in metres: the average of each well's own change
+   * (see wellDepthChange30Days). Positive = water is deeper = water level fell. Negative = water level rose.
+   * 0 when no well has enough readings (check change30DaysWellCount). For display use describeWaterLevelChange().
    */
   change30Days: number;
+  /** Wells whose own 30-day change went into change30Days. 0 = not enough data for a trend. */
+  change30DaysWellCount: number;
   riskLevel: 'safe' | 'moderate' | 'warning' | 'critical';
   lat: number;
   long: number;
@@ -846,6 +848,36 @@ export function transformFirebaseReadings(raw: FirebaseReadings): SensorReading[
   return mergeSensorsByDeviceId(unmerged);
 }
 
+/** A well needs readings on days at least this far apart for its 30-day change to count. */
+export const MIN_TREND_SPAN_DAYS = 7;
+
+/**
+ * One well's change in depth over the window: median depth on its last day minus median depth on its
+ * first day, using only readings at or after cutoffMs. Medians keep pump drawdowns and stray spikes from
+ * deciding the result. Returns null when the well's readings in the window span less than
+ * MIN_TREND_SPAN_DAYS, so a well that sent one stale reading is never compared with a different well.
+ */
+export function wellDepthChange30Days(history: SensorHistoryPoint[], cutoffMs: number): number | null {
+  const byDay = new Map<string, number[]>();
+  for (const point of history) {
+    if (!Number.isFinite(point.timestamp) || point.timestamp < cutoffMs || !Number.isFinite(point.depth)) continue;
+    const dayKey = point.collectedDate || new Date(point.timestamp).toISOString().slice(0, 10);
+    const depths = byDay.get(dayKey) ?? [];
+    depths.push(point.depth);
+    byDay.set(dayKey, depths);
+  }
+  const days = [...byDay.keys()].sort();
+  if (days.length < 2) return null;
+  const spanDays = (new Date(days[days.length - 1]).getTime() - new Date(days[0]).getTime()) / (24 * 60 * 60 * 1000);
+  if (!(spanDays >= MIN_TREND_SPAN_DAYS)) return null;
+  const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  return median(byDay.get(days[days.length - 1])!) - median(byDay.get(days[0])!);
+}
+
 export function calculateDistrictStats(readings: SensorReading[]): District[] {
   const districtMap = new Map<string, SensorReading[]>();
   const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -870,25 +902,18 @@ export function calculateDistrictStats(readings: SensorReading[]): District[] {
     );
     const cutoffMs = Number.isFinite(latestTimestamp) ? latestTimestamp - THIRTY_DAYS_MS : Date.now() - THIRTY_DAYS_MS;
 
-    const recentPoints = districtReadings.flatMap((reading) =>
-      reading.history.filter((point) => Number.isFinite(point.timestamp) && point.timestamp >= cutoffMs),
-    );
-    const baselinePoints = districtReadings.flatMap((reading) =>
-      reading.history.filter((point) => Number.isFinite(point.timestamp) && point.timestamp < cutoffMs),
-    );
-
-    const recentAvg =
-      recentPoints.length > 0
-        ? recentPoints.reduce((sum, point) => sum + point.depth, 0) / recentPoints.length
-        : avgDepth;
-    const baselineAvg =
-      baselinePoints.length > 0
-        ? baselinePoints.reduce((sum, point) => sum + point.depth, 0) / baselinePoints.length
-        : recentAvg;
+    // Each well is compared only with itself. Pooling all wells' readings compared different wells
+    // with each other (e.g. a quiet well's months-old reading against an active well's recent ones).
+    const wellChanges = districtReadings
+      .map((reading) => wellDepthChange30Days(reading.history, cutoffMs))
+      .filter((change): change is number => change !== null);
+    const change30Days =
+      wellChanges.length > 0
+        ? Math.round((wellChanges.reduce((sum, change) => sum + change, 0) / wellChanges.length) * 10) / 10 || 0
+        : 0;
 
     const criticalCount = districtReadings.filter((reading) => reading.depth > 20).length;
 
-    const change30Days = Math.round((recentAvg - baselineAvg) * 10) / 10;
     const criticalPercentage = Math.round((criticalCount / districtReadings.length) * 100);
 
     const timeline = new Map<string, { sum: number; count: number }>();
@@ -924,6 +949,7 @@ export function calculateDistrictStats(readings: SensorReading[]): District[] {
       sensorCount: districtReadings.length,
       criticalPercentage,
       change30Days,
+      change30DaysWellCount: wellChanges.length,
       riskLevel,
       lat: coords.lat,
       long: coords.long,
