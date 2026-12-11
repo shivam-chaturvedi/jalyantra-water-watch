@@ -17,6 +17,7 @@ import {
   isPumpConnectedDevice,
   getDepthRiskLevel,
   getRiskTextColorClass,
+  describeWaterLevelChange,
 } from '@/lib/data';
 import { SurveyWellPoint } from '@/lib/surveyData';
 import { downloadDataAsCsv } from '@/lib/csv';
@@ -520,7 +521,7 @@ const Index = () => {
                 <th>District</th>
                 <th className="text-center">Avg Depth</th>
                 <th className="text-center">Sensors</th>
-                <th className="text-center">30-Day Water Drawn</th>
+                <th className="text-center">30-Day Water Level Change</th>
                 <th className="text-center">30-Day Trend</th>
                 <th className="text-center">Critical Wells</th>
                 <th className="text-center">Action</th>
@@ -552,8 +553,22 @@ const Index = () => {
                   <td className="text-center text-muted-foreground font-mono">
                     {district.sensorCount}
                   </td>
-                  <td className="text-center font-mono">{Math.abs(district.change30Days).toFixed(1)}m</td>
-                  <td className="text-center font-mono">{district.change30Days > 0 ? 'Up' : 'Down'}</td>
+                  {(() => {
+                    // Water-level change: depth going down means the water came up (improving).
+                    const { waterLevelChange, trend } = describeWaterLevelChange(district.change30Days);
+                    const colorClass =
+                      trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
+                    return (
+                      <>
+                        <td className={`text-center font-mono ${colorClass}`}>
+                          {waterLevelChange > 0 ? '+' : ''}{waterLevelChange.toFixed(1)}m
+                        </td>
+                        <td className={`text-center font-mono ${colorClass}`}>
+                          {trend === 'rising' ? '↑ Rising' : trend === 'falling' ? '↓ Falling' : 'Stable'}
+                        </td>
+                      </>
+                    );
+                  })()}
                   <td className="text-center font-mono">{district.criticalPercentage}%</td>
                   <td className="text-center">
                     <button

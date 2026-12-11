@@ -502,6 +502,11 @@ export interface District {
   avgDepth: number;
   sensorCount: number;
   criticalPercentage: number;
+  /**
+   * Change in average DEPTH to water over the last 30 days (recent avg - older avg), in metres.
+   * Positive = water is deeper = water level fell. Negative = water level rose.
+   * For display use describeWaterLevelChange(), which turns this into a water-level change.
+   */
   change30Days: number;
   riskLevel: 'safe' | 'moderate' | 'warning' | 'critical';
   lat: number;
@@ -929,6 +934,21 @@ export function calculateDistrictStats(readings: SensorReading[]): District[] {
   return districts;
 }
 
+export type WaterLevelTrend = 'rising' | 'falling' | 'stable';
+
+/**
+ * Turns a 30-day depth change into the water-level change shown to users: depth going down means the
+ * water came up. waterLevelChange is rounded to 0.1 m, and a change that rounds to 0.0 m is 'stable'.
+ */
+export function describeWaterLevelChange(depthChange: number): {
+  waterLevelChange: number;
+  trend: WaterLevelTrend;
+} {
+  const waterLevelChange = Math.round(-depthChange * 10) / 10 || 0; // `|| 0` turns -0 into 0
+  const trend: WaterLevelTrend = waterLevelChange > 0 ? 'rising' : waterLevelChange < 0 ? 'falling' : 'stable';
+  return { waterLevelChange, trend };
+}
+
 export function generateAlerts(districts: District[], sensors: SensorReading[] = []): Alert[] {
   const alerts: Alert[] = [];
   const now = new Date().toISOString();
@@ -946,14 +966,15 @@ export function generateAlerts(districts: District[], sensors: SensorReading[] =
     });
   }
 
-  const decliningDistricts = districts.filter((d) => d.change30Days < -1);
+  // change30Days is a depth change: positive means the water level fell.
+  const decliningDistricts = districts.filter((d) => d.change30Days > 1);
   decliningDistricts.forEach((district) => {
     alerts.push({
       id: `alert-decline-${district.name}`,
       type: 'rapid_decline',
       district: district.name,
-      message: `Rapid drop of ${Math.abs(district.change30Days)}m in recent readings`,
-      severity: district.change30Days < -2 ? 'critical' : 'warning',
+      message: `Water level dropped ${district.change30Days}m in recent readings`,
+      severity: district.change30Days > 2 ? 'critical' : 'warning',
       timestamp: now,
     });
   });
@@ -1015,9 +1036,10 @@ export function calculateKPIStats(readings: SensorReading[], districts: District
       : measured.reduce((sum, reading) => sum + reading.depth, 0) / measured.length;
   const criticalDistricts = districts.filter((district) => district.riskLevel === 'critical').length;
   const criticalPercentage = districts.length ? Math.round((criticalDistricts / districts.length) * 100) : 0;
+  // Largest depth increase = water level fell the most. A district whose water rose is not a decline.
   const fastestDeclining =
     districts.length > 0
-      ? districts.reduce((prev, district) => (district.change30Days < prev.change30Days ? district : prev), districts[0])
+      ? districts.reduce((prev, district) => (district.change30Days > prev.change30Days ? district : prev), districts[0])
       : null;
 
   return {
@@ -1026,7 +1048,7 @@ export function calculateKPIStats(readings: SensorReading[], districts: District
     avgDepth: Math.round(avgDepth * 10) / 10,
     criticalPercentage,
     fastestDecliningDistrict: fastestDeclining?.name || 'N/A',
-    fastestDeclineRate: fastestDeclining ? Math.abs(fastestDeclining.change30Days) : 0,
+    fastestDeclineRate: fastestDeclining ? Math.max(0, fastestDeclining.change30Days) : 0,
     totalReadings: readings.reduce((sum, reading) => sum + reading.history.length, 0),
     totalWaterMonitored: readings.reduce((sum, reading) => {
       const depths = reading.history.length ? reading.history : [{ depth: reading.depth }];

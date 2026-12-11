@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, MapPin, TrendingDown, TrendingUp, Activity, Droplets, BarChart3 } from 'lucide-react';
-import { District, getRiskColorClass, getRiskTextColorClass } from '@/lib/data';
+import { X, MapPin, TrendingDown, TrendingUp, Minus, Activity, Droplets, BarChart3 } from 'lucide-react';
+import { District, describeWaterLevelChange, getRiskColorClass, getRiskTextColorClass } from '@/lib/data';
 import { downloadDataAsCsv } from '@/lib/csv';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -114,25 +114,27 @@ export function DistrictPanel({ district, isOpen, onClose, onViewAllSensors }: D
                   </p>
                 </div>
 
-                <div className="jal-card">
-                  <div className="flex items-center gap-2 mb-2">
-                    {district.change30Days < 0 ? (
-                      <TrendingDown className="w-4 h-4 text-depth-critical" />
-                    ) : (
-                      <TrendingUp className="w-4 h-4 text-depth-safe" />
-                    )}
-                    <span className="text-xs text-muted-foreground">30-Day Change</span>
-                  </div>
-                  <p className={cn(
-                    "text-2xl font-bold",
-                    district.change30Days < 0 ? "text-depth-critical" : "text-depth-safe"
-                  )}>
-                    {district.change30Days > 0 ? '+' : ''}{district.change30Days}m
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {district.change30Days < 0 ? 'Declining' : 'Improving'}
-                  </p>
-                </div>
+                {(() => {
+                  // Shown as water-level change: depth going down means the water came up (improving).
+                  const { waterLevelChange, trend } = describeWaterLevelChange(district.change30Days);
+                  const colorClass =
+                    trend === 'rising' ? 'text-depth-safe' : trend === 'falling' ? 'text-depth-critical' : 'text-muted-foreground';
+                  const TrendIcon = trend === 'rising' ? TrendingUp : trend === 'falling' ? TrendingDown : Minus;
+                  return (
+                    <div className="jal-card">
+                      <div className="flex items-center gap-2 mb-2">
+                        <TrendIcon className={cn('w-4 h-4', colorClass)} />
+                        <span className="text-xs text-muted-foreground">30-Day Water Level</span>
+                      </div>
+                      <p className={cn('text-2xl font-bold', colorClass)}>
+                        {waterLevelChange > 0 ? '+' : ''}{waterLevelChange.toFixed(1)}m
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {trend === 'rising' ? 'Improving' : trend === 'falling' ? 'Declining' : 'Stable'}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <div className="jal-card">
                   <div className="flex items-center gap-2 mb-2">

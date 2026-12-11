@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { KNOWN_PORTABLE_DEVICE_IDS } from '@/hooks/useGroundwaterData';
+import { KNOWN_PORTABLE_DEVICE_IDS, KNOWN_TEST_DEVICE_IDS } from '@/hooks/useGroundwaterData';
 
 /**
  * Portable survey units from device_master (device_type = 'portable'), excluding test units.
@@ -28,6 +28,8 @@ export function usePortableDevices(): string[] {
         setDeviceIds(
           ((data ?? []) as { device_id: string }[])
             .map((row) => row.device_id)
+            // Known test units stay hidden even if device_master does not mark them is_test yet.
+            .filter((deviceId) => !KNOWN_TEST_DEVICE_IDS.includes(deviceId))
             .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
         );
       });

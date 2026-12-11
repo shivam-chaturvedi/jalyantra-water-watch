@@ -46,6 +46,7 @@ type DeviceMasterRow = {
   well_id: string | null;
   device_type?: 'fixed' | 'portable' | null;
   is_test?: boolean | null;
+  status?: 'Active' | 'Inactive' | null;
 };
 
 type WellMasterRow = {
@@ -210,6 +211,8 @@ type DeviceRegistry = {
   portableDeviceIds: Set<string>;
   /** device_master.is_test: test units, never counted in the dashboard's stats. */
   testDeviceIds: Set<string>;
+  /** device_master.status = 'Inactive': retired units (stolen, removed). Hidden from the dashboard; their data is kept. */
+  inactiveDeviceIds: Set<string>;
 };
 
 /**
@@ -217,25 +220,36 @@ type DeviceRegistry = {
  * Seeded before the Supabase lookup so they stay off the fixed-device dashboard even when Supabase
  * is unreachable (e.g. the project is paused or over quota).
  */
-export const KNOWN_TEST_DEVICE_IDS = ['Test', 'Test2', 'TestNew'];
-export const KNOWN_PORTABLE_DEVICE_IDS = ['Porta-01', 'Portable Device ID 1', 'WEL-578F1C-001'];
+export const KNOWN_TEST_DEVICE_IDS = [
+  'Test',
+  'Test2',
+  'TestNew',
+  // Marked portable in device_master on 2026-12-02, but Porta-01 is the only real portable unit
+  // (2026-12-11). Listed here so they stay hidden until device_master sets is_test for them.
+  'Portable Device ID 1',
+  'WEL-578F1C-001',
+];
+export const KNOWN_PORTABLE_DEVICE_IDS = ['Porta-01'];
+/** Retired units, mirroring device_master.status = 'Inactive'. 13 (Buldhana) was stolen (2026-12-11). */
+export const KNOWN_INACTIVE_DEVICE_IDS = ['13'];
 
 /** Location and fixed/portable type per device from Supabase. */
 async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
   const locationByDeviceId = new Map<string, DeviceLocation>();
   const portableDeviceIds = new Set<string>(KNOWN_PORTABLE_DEVICE_IDS);
   const testDeviceIds = new Set<string>(KNOWN_TEST_DEVICE_IDS);
+  const inactiveDeviceIds = new Set<string>(KNOWN_INACTIVE_DEVICE_IDS);
 
   try {
     const [deviceResult, wellResult, locationResult] = await Promise.all([
-      supabase.from('device_master').select('device_id,well_id,device_type,is_test'),
+      supabase.from('device_master').select('device_id,well_id,device_type,is_test,status'),
       supabase.from('well_master').select('well_id,location_id'),
       supabase.from('location_master').select('location_id,village_city,district'),
     ]);
 
     if (deviceResult.error || wellResult.error || locationResult.error) {
       console.warn('Failed to fetch device registry, using fallback');
-      return { locationByDeviceId, portableDeviceIds, testDeviceIds };
+      return { locationByDeviceId, portableDeviceIds, testDeviceIds, inactiveDeviceIds };
     }
 
     const deviceRows = (deviceResult.data ?? []) as DeviceMasterRow[];
@@ -250,6 +264,7 @@ async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
     for (const deviceRow of deviceRows) {
       if (deviceRow.device_type === 'portable') portableDeviceIds.add(deviceRow.device_id);
       if (deviceRow.is_test) testDeviceIds.add(deviceRow.device_id);
+      if (deviceRow.status === 'Inactive') inactiveDeviceIds.add(deviceRow.device_id);
 
       const wellId = deviceRow.well_id;
       if (!wellId) continue;
@@ -269,7 +284,7 @@ async function fetchDeviceRegistry(): Promise<DeviceRegistry> {
     console.error('Error fetching device registry:', error);
   }
 
-  return { locationByDeviceId, portableDeviceIds, testDeviceIds };
+  return { locationByDeviceId, portableDeviceIds, testDeviceIds, inactiveDeviceIds };
 }
 
 interface UseGroundwaterDataReturn {
@@ -337,7 +352,8 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
       // installer typed (latest reading, then device meta) stands in for the village.
       // Portable survey units are left out: this dashboard (table, districts, KPIs, alerts, map)
       // covers fixed devices only.
-      const { locationByDeviceId, portableDeviceIds, testDeviceIds } = await fetchDeviceRegistry();
+      // Inactive (retired) units are hidden everywhere on the dashboard; nothing is deleted.
+      const { locationByDeviceId, portableDeviceIds, testDeviceIds, inactiveDeviceIds } = await fetchDeviceRegistry();
       const withLocation = (sensor: SensorReading): SensorReading => {
         const location = locationByDeviceId.get(sensor.deviceId);
         const readingSiteName = sensor.latestRtdbExport?.siteName;
@@ -352,11 +368,12 @@ export function useGroundwaterData(): UseGroundwaterDataReturn {
           district: location?.district || sensor.district,
         };
       };
-      const sensorsWithVillage = sensorData
+      const visibleSensorData = sensorData.filter((sensor) => !inactiveDeviceIds.has(sensor.deviceId));
+      const sensorsWithVillage = visibleSensorData
         .filter((sensor) => !portableDeviceIds.has(sensor.deviceId) && !testDeviceIds.has(sensor.deviceId))
         .map(withLocation);
       // Test units are kept for checking reading accuracy from the device dropdown, outside every stat.
-      setTestSensors(sensorData.filter((sensor) => testDeviceIds.has(sensor.deviceId)).map(withLocation));
+      setTestSensors(visibleSensorData.filter((sensor) => testDeviceIds.has(sensor.deviceId)).map(withLocation));
 
       calculateAndPublish(
         sensorsWithVillage,

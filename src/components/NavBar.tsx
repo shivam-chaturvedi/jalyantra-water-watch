@@ -1,7 +1,8 @@
-import { RefreshCw, Download, Radio } from 'lucide-react';
+import { RefreshCw, Download, Radio, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { toast } from '@/hooks/use-toast';
 import GoogleTranslateDropdown from '@/components/GoogleTranslate';
 import {
   Select,
@@ -142,6 +143,17 @@ export function NavBar({
 
             </SelectContent>
           </Select>
+
+          {/* Survey Reports — the report page is not built yet (docs/survey-feature-design.md §3.3) */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 text-xs font-semibold rounded-xl px-3 border-amber-500 text-amber-700 hover:bg-amber-50 hover:text-amber-700"
+            onClick={() => toast({ title: 'Survey Reports', description: 'Coming soon.' })}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Survey Reports
+          </Button>
 
           {/* Live Toggle */}
           <Button
